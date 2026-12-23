@@ -20,7 +20,7 @@ function branchAccessMiddleware(req, res, next) {
 
   const role = String(req.user.role || "").toLowerCase();
 
-  if (role === "admin" || role === "owner") {
+  if (["admin", "owner", "master_admin"].includes(role)) {
     return next();
   }
 

@@ -1,5 +1,9 @@
 function isAdmin(user) {
-  return user?.role === "admin" || user?.role === "owner";
+  return ["admin", "owner", "master_admin"].includes(String(user?.role || "").toLowerCase());
+}
+
+function isMasterAdmin(user) {
+  return ["owner", "master_admin"].includes(String(user?.role || "").toLowerCase());
 }
 
 function ensureBusinessContext(req, res) {
@@ -26,6 +30,7 @@ function scopedBranchId(req, explicitBranchId = null) {
 
 module.exports = {
   isAdmin,
+  isMasterAdmin,
   ensureBusinessContext,
   scopedBusinessId,
   scopedBranchId

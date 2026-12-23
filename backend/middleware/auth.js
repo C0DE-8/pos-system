@@ -27,7 +27,7 @@ function requirePermission(permissionKey) {
         });
       }
 
-      if (req.user.role === "admin") {
+      if (["admin", "owner", "master_admin"].includes(String(req.user.role || "").toLowerCase())) {
         return next();
       }
 
@@ -63,7 +63,7 @@ function requireAnyPermission(...permissionKeys) {
         });
       }
 
-      if (req.user.role === "admin") {
+      if (["admin", "owner", "master_admin"].includes(String(req.user.role || "").toLowerCase())) {
         return next();
       }
 

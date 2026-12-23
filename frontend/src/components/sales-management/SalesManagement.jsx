@@ -23,7 +23,8 @@ import {
   getSales,
   getSaleById,
   refundSale,
-  getSalesSummary
+  getSalesSummary,
+  updateSale
 } from "../../api/salesApi";
 import { getSettings } from "../../api/settingsApi";
 import { toast } from "../CustomToaster/toast";
@@ -238,6 +239,13 @@ export default function SalesManagement() {
   const [showRefundModal, setShowRefundModal] = useState(false);
   const [refundReason, setRefundReason] = useState("");
   const [refundSaleId, setRefundSaleId] = useState(null);
+  const [editSale, setEditSale] = useState(null);
+  const [editReason, setEditReason] = useState("");
+  const [editSaving, setEditSaving] = useState(false);
+  const currentUser = useMemo(() => {
+    try { return JSON.parse(localStorage.getItem("user") || "{}"); } catch { return {}; }
+  }, []);
+  const canMasterEdit = ["owner", "master_admin"].includes(String(currentUser?.role || "").toLowerCase());
   const [sectionsOpen, setSectionsOpen] = useState({
     overview: true,
     trend: true,
@@ -431,6 +439,36 @@ export default function SalesManagement() {
       toast.error(err?.response?.data?.message || "Failed to refund sale");
     } finally {
       setRefundLoadingId(null);
+    }
+  };
+
+  const openSaleEdit = async (sale) => {
+    try {
+      const result = await getSaleById(sale.id);
+      setEditSale({ ...result.sale, items: result.items || [] });
+      setEditReason("");
+    } catch (err) {
+      toast.error(err?.response?.data?.message || "Could not load sale for editing");
+    }
+  };
+
+  const saveSaleEdit = async () => {
+    if (!editSale || !editReason.trim()) return;
+    setEditSaving(true);
+    try {
+      await updateSale(editSale.id, {
+        customer: editSale.customer,
+        payment_method: editSale.payment_method,
+        items: editSale.items,
+        reason: editReason.trim()
+      });
+      toast.success("Sale updated");
+      setEditSale(null);
+      await fetchSales();
+    } catch (err) {
+      toast.error(err?.response?.data?.message || "Could not update sale");
+    } finally {
+      setEditSaving(false);
     }
   };
 
@@ -1691,6 +1729,10 @@ export default function SalesManagement() {
                                   View
                                 </button>
 
+                                {canMasterEdit ? (
+                                  <button className={styles.secondaryBtn} onClick={() => openSaleEdit(sale)}>Edit</button>
+                                ) : null}
+
                                 {!isRefunded ? (
                                   <button
                                     className={styles.dangerBtn}
@@ -2006,6 +2048,39 @@ export default function SalesManagement() {
               >
                 {refundLoadingId ? "Refunding..." : "Confirm Refund"}
               </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {editSale ? (
+        <div className={styles.modalOverlay} onClick={() => !editSaving && setEditSale(null)}>
+          <div className={styles.modal} onClick={(event) => event.stopPropagation()}>
+            <div className={styles.modalHeader}>
+              <div><h3>Edit Sale #{editSale.id}</h3><p>Master admin changes are recorded in the audit history.</p></div>
+              <button className={styles.closeBtn} onClick={() => setEditSale(null)}><FiX /></button>
+            </div>
+            <div className={styles.modalBody}>
+              <label>Customer</label>
+              <input value={editSale.customer || ""} onChange={(event) => setEditSale((sale) => ({ ...sale, customer: event.target.value }))} />
+              <label>Payment method</label>
+              <select value={editSale.payment_method || "cash"} onChange={(event) => setEditSale((sale) => ({ ...sale, payment_method: event.target.value }))}>
+                <option value="cash">Cash</option><option value="card">Card</option><option value="transfer">Transfer</option><option value="split">Split</option>
+              </select>
+              <label>Items</label>
+              {(editSale.items || []).map((item, index) => (
+                <div key={item.id || index} className={styles.editItemRow}>
+                  <span>{item.item_name}</span>
+                  <input aria-label={`${item.item_name} quantity`} type="number" min="1" value={item.qty} onChange={(event) => setEditSale((sale) => ({ ...sale, items: sale.items.map((row, rowIndex) => rowIndex === index ? { ...row, qty: Number(event.target.value) } : row) }))} />
+                  <input aria-label={`${item.item_name} unit price`} type="number" min="0" step="0.01" value={item.unit_price} onChange={(event) => setEditSale((sale) => ({ ...sale, items: sale.items.map((row, rowIndex) => rowIndex === index ? { ...row, unit_price: Number(event.target.value) } : row) }))} />
+                </div>
+              ))}
+              <label>Reason for correction</label>
+              <textarea value={editReason} onChange={(event) => setEditReason(event.target.value)} placeholder="Explain the correction" />
+            </div>
+            <div className={styles.modalActions}>
+              <button className={styles.secondaryBtn} onClick={() => setEditSale(null)} disabled={editSaving}>Cancel</button>
+              <button className={styles.primaryBtn} onClick={saveSaleEdit} disabled={editSaving || !editReason.trim()}>{editSaving ? "Saving..." : "Save correction"}</button>
             </div>
           </div>
         </div>

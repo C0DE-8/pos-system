@@ -2,6 +2,7 @@ const express = require("express");
 const bcrypt = require("bcryptjs");
 const { query } = require("../config/db");
 const { authenticateToken, requireRole } = require("../middleware/auth");
+const { isAdmin, isMasterAdmin } = require("../utils/tenant");
 
 const router = express.Router();
 // helper: all permission columns
@@ -509,6 +510,9 @@ router.get("/users/:id/clock-history", async (req, res) => {
 // /admin/users create admin/cashier/manager/viewer user
 router.post("/users", async (req, res) => {
   try {
+    if (!isAdmin(req.user)) {
+      return res.status(403).json({ success: false, message: "Admin access required" });
+    }
     const {
       name,
       pin,
@@ -532,10 +536,18 @@ router.post("/users", async (req, res) => {
     let businessId = business_id || req.user.business_id || null;
     let branchId = branch_id || null;
 
+    if (!businessId && !branchId) {
+      return res.status(400).json({ success: false, message: "Choose a business or branch for this user" });
+    }
+
     if (branchId) {
+      if (!businessId) {
+        const owner = await query("SELECT business_id FROM business_branches WHERE id = ? LIMIT 1", [branchId]);
+        businessId = owner[0]?.business_id || null;
+      }
       const branches = await query(
-        "SELECT id, business_id FROM business_branches WHERE id = ? AND is_active = 1 LIMIT 1",
-        [branchId]
+        "SELECT id, business_id FROM business_branches WHERE id = ? AND is_active = 1 AND business_id = ? LIMIT 1",
+        [branchId, businessId]
       );
       if (!branches.length) {
         return res.status(400).json({ success: false, message: "Branch not found" });

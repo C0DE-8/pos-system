@@ -19,8 +19,8 @@ export const adjustProductStock = async (productId, payload) => {
   return data;
 };
 
-export const getStockHistory = async () => {
-  const { data } = await API.get("/inventory/history");
+export const getStockHistory = async (params = {}) => {
+  const { data } = await API.get("/inventory/history", { params });
   return data;
 };
 

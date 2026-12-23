@@ -16,7 +16,7 @@ export const emptyPermissions = {
 };
 
 export function isAdmin(user) {
-  return user?.role === "admin" || user?.role === "owner";
+  return ["admin", "owner", "master_admin"].includes(String(user?.role || "").toLowerCase());
 }
 
 export function normalizePermissions(user, permissions) {

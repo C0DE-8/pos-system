@@ -298,16 +298,43 @@ router.post("/adjust/:productId", requirePermission("stockAdj"), async (req, res
 // /inventory/history
 router.get("/history", requirePermission("inventory"), async (req, res) => {
   try {
+    if (!ensureBusinessContext(req, res)) return;
+    const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
+    const perPage = Math.min(100, Math.max(1, Number.parseInt(req.query.per_page, 10) || 25));
+    const conditions = ["sh.business_id = ?"];
+    const params = [req.user.business_id];
+    if (!isAdmin(req.user)) {
+      conditions.push("sh.branch_id = ?");
+      params.push(req.user.branch_id);
+    } else if (req.query.branch_id) {
+      conditions.push("sh.branch_id = ?");
+      params.push(Number(req.query.branch_id));
+    }
+    if (req.query.product_id) {
+      conditions.push("sh.product_id = ?");
+      params.push(Number(req.query.product_id));
+    }
+    if (req.query.date_from) {
+      conditions.push("sh.created_at >= ?");
+      params.push(`${req.query.date_from} ${req.query.time_from || "00:00:00"}`);
+    }
+    if (req.query.date_to) {
+      conditions.push("sh.created_at <= ?");
+      params.push(`${req.query.date_to} ${req.query.time_to || "23:59:59"}`);
+    }
+    const where = conditions.join(" AND ");
+    const [countRow] = await query(`SELECT COUNT(*) AS total FROM stock_history sh WHERE ${where}`, params);
     const rows = await query(`
       SELECT sh.*, p.name AS product_name, u.name AS updated_by
       FROM stock_history sh
-      JOIN products p ON p.id = sh.product_id
-      JOIN users u ON u.id = sh.by_user_id
-      ORDER BY sh.created_at DESC
-      LIMIT 100
-    `);
+      LEFT JOIN products p ON p.id = sh.product_id
+      LEFT JOIN users u ON u.id = sh.by_user_id
+      WHERE ${where}
+      ORDER BY sh.created_at DESC, sh.id DESC
+      LIMIT ? OFFSET ?
+    `, [...params, perPage, (page - 1) * perPage]);
 
-    res.json({ success: true, data: rows });
+    res.json({ success: true, data: rows, pagination: { page, per_page: perPage, total: Number(countRow.total || 0) } });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }

@@ -1,7 +1,7 @@
 const express = require("express");
 const { query, pool } = require("../config/db");
 const { authenticateToken, requirePermission } = require("../middleware/auth");
-const { ensureBusinessContext, isAdmin } = require("../utils/tenant");
+const { ensureBusinessContext, isAdmin, isMasterAdmin } = require("../utils/tenant");
 const branchAccessMiddleware = require("../middleware/branchAccessMiddleware");
 const {
   restoreUnitInventory,
@@ -673,6 +673,97 @@ router.post("/:id/refund", requirePermission("refunds"), branchAccessMiddleware,
   } catch (error) {
     await conn.rollback();
     res.status(500).json({ success: false, message: error.message });
+  } finally {
+    conn.release();
+  }
+});
+
+// Master admins can correct a historical sale while keeping an immutable audit trail.
+router.put("/:id", requirePermission("sales"), async (req, res) => {
+  if (!isMasterAdmin(req.user)) {
+    return res.status(403).json({ success: false, message: "Master admin access required" });
+  }
+  const conn = await pool.getConnection();
+  try {
+    const { customer, payment_method, discount, tax, reason, items } = req.body || {};
+    if (!String(reason || "").trim()) {
+      return res.status(400).json({ success: false, message: "An edit reason is required" });
+    }
+    await conn.beginTransaction();
+    const [rows] = await conn.execute(
+      "SELECT * FROM sales WHERE id = ? AND business_id = ? LIMIT 1 FOR UPDATE",
+      [req.params.id, req.user.business_id]
+    );
+    if (!rows.length) {
+      await conn.rollback();
+      return res.status(404).json({ success: false, message: "Sale not found" });
+    }
+    const sale = rows[0];
+    const [oldItems] = await conn.execute("SELECT * FROM sale_items WHERE sale_id = ?", [sale.id]);
+    if (Array.isArray(items)) {
+      if (!items.length || items.some((item) => !Number.isFinite(Number(item.qty)) || Number(item.qty) <= 0 || !Number.isFinite(Number(item.unit_price)) || Number(item.unit_price) < 0)) {
+        await conn.rollback();
+        return res.status(400).json({ success: false, message: "Sale items need a positive quantity and valid unit price" });
+      }
+      const qtyByProduct = new Map();
+      for (const item of oldItems) {
+        if (item.product_id) qtyByProduct.set(Number(item.product_id), (qtyByProduct.get(Number(item.product_id)) || 0) + Number(item.qty || 0));
+      }
+      const oldQtyByProduct = new Map(qtyByProduct);
+      for (const item of items) {
+        if (item.product_id) qtyByProduct.set(Number(item.product_id), (qtyByProduct.get(Number(item.product_id)) || 0) - Number(item.qty || 0));
+      }
+      for (const [productId, delta] of qtyByProduct) {
+        if (!delta) continue;
+        const [productRows] = await conn.execute("SELECT stock, is_unlimited, has_unit_hierarchy FROM products WHERE id = ? FOR UPDATE", [productId]);
+        if (!productRows.length) continue;
+        if (!delta || Number(productRows[0].is_unlimited) === 1 || Number(productRows[0].has_unit_hierarchy) === 1) continue;
+        const beforeQty = Number(productRows[0].stock || 0);
+        const afterQty = beforeQty + delta;
+        if (afterQty < 0) {
+          await conn.rollback();
+          return res.status(400).json({ success: false, message: "Correction would make stock negative" });
+        }
+        await conn.execute("UPDATE products SET stock = ? WHERE id = ?", [afterQty, productId]);
+        await conn.execute(
+          `INSERT INTO stock_history (product_id, before_qty, after_qty, change_qty, reason, by_user_id, business_id, branch_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          [productId, beforeQty, afterQty, delta, `Master admin sale correction #${sale.id}: ${String(reason).trim()}`, req.user.id, sale.business_id, sale.branch_id]
+        );
+      }
+      const subtotal = items.reduce((sum, item) => sum + Number(item.qty) * Number(item.unit_price), 0);
+      const safeDiscount = Number(discount ?? sale.discount ?? 0);
+      const safeTax = Number(tax ?? sale.tax ?? 0);
+      const total = Math.max(0, subtotal - safeDiscount + safeTax);
+      const [existingItems] = await conn.execute("SELECT id FROM sale_items WHERE sale_id = ? ORDER BY id", [sale.id]);
+      for (const item of items) {
+        const values = [item.product_id || null, item.item_name || item.name || "Item", Number(item.qty), Number(item.unit_price), Number(item.qty) * Number(item.unit_price), sale.id];
+        if (item.id && existingItems.some((oldItem) => Number(oldItem.id) === Number(item.id))) {
+          await conn.execute("UPDATE sale_items SET product_id = ?, item_name = ?, qty = ?, unit_price = ?, final_price = ? WHERE id = ? AND sale_id = ?", [...values.slice(0, 5), Number(item.id), sale.id]);
+        } else {
+          await conn.execute("INSERT INTO sale_items (product_id, item_name, qty, unit_price, final_price, sale_id) VALUES (?, ?, ?, ?, ?, ?)", values);
+        }
+      }
+      const retainedItemIds = items.map((item) => Number(item.id)).filter((id) => Number.isInteger(id) && id > 0);
+      const removedItems = oldItems.filter((item) => !retainedItemIds.includes(Number(item.id)));
+      for (const item of removedItems) await conn.execute("DELETE FROM sale_items WHERE id = ? AND sale_id = ?", [item.id, sale.id]);
+      await conn.execute(
+      "UPDATE sales SET customer = ?, payment_method = ?, subtotal = ?, discount = ?, tax = ?, total = ? WHERE id = ?",
+        [customer ?? sale.customer, payment_method ?? sale.payment_method, subtotal, safeDiscount, safeTax, total, sale.id]
+      );
+    } else {
+      await conn.execute("UPDATE sales SET customer = ?, payment_method = ? WHERE id = ?", [customer ?? sale.customer, payment_method ?? sale.payment_method, sale.id]);
+    }
+    await conn.execute(
+      `INSERT INTO sale_edit_audit (sale_id, edited_by, reason, before_sale_json, after_sale_json, before_items_json, after_items_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          [sale.id, req.user.id, String(reason).trim(), JSON.stringify(sale), JSON.stringify({ ...sale, customer: customer ?? sale.customer, payment_method: payment_method ?? sale.payment_method, total: Array.isArray(items) ? items.reduce((sum, item) => sum + Number(item.qty) * Number(item.unit_price), 0) - Number(discount ?? sale.discount ?? 0) + Number(tax ?? sale.tax ?? 0) : sale.total }), JSON.stringify(oldItems), JSON.stringify(items ?? oldItems)]
+    );
+    await conn.commit();
+    return res.json({ success: true, message: "Sale updated" });
+  } catch (error) {
+    await conn.rollback();
+    return res.status(500).json({ success: false, message: error.message });
   } finally {
     conn.release();
   }

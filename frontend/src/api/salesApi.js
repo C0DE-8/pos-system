@@ -29,3 +29,8 @@ export const refundSale = async (id, payload) => {
   const { data } = await API.post(`/sales/${id}/refund`, payload);
   return data;
 };
+
+export const updateSale = async (id, payload) => {
+  const { data } = await API.put(`/sales/${id}`, payload);
+  return data;
+};

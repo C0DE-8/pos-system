@@ -24,7 +24,7 @@ export default function AdminRoute({ children }) {
         localStorage.setItem("user", JSON.stringify(user));
         localStorage.setItem("permissions", JSON.stringify(res?.permissions || {}));
 
-        setIsAllowed(user?.role === "admin");
+        setIsAllowed(["admin", "owner", "master_admin"].includes(String(user?.role || "").toLowerCase()));
       } catch (error) {
         setIsAllowed(false);
       } finally {
