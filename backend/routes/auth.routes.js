@@ -121,15 +121,17 @@ router.post("/login", async (req, res) => {
     }
 
     const branch = branches[0];
+    const role = String(user.role || "").toLowerCase();
+    const canSwitchAcrossBranches = ["admin", "owner", "master_admin"].includes(role);
 
-    if (Number(user.business_id) !== Number(branch.business_id)) {
+    if (!canSwitchAcrossBranches && Number(user.business_id) !== Number(branch.business_id)) {
       return res.status(403).json({
         success: false,
         message: "You are not authorized to access this branch"
       });
     }
 
-    if (!["admin", "owner", "master_admin"].includes(String(user.role).toLowerCase())) {
+    if (!canSwitchAcrossBranches) {
       if (Number(user.branch_id) !== Number(branch.id)) {
         return res.status(403).json({
           success: false,
@@ -142,7 +144,7 @@ router.post("/login", async (req, res) => {
       {
         id: user.id,
         role: user.role,
-        business_id: user.business_id || null,
+        business_id: branch.business_id,
         branch_id: branch.id
       },
       process.env.JWT_SECRET,
@@ -164,7 +166,7 @@ router.post("/login", async (req, res) => {
         email: user.email,
         avatar: user.avatar,
         role: user.role,
-        business_id: user.business_id || null,
+        business_id: branch.business_id,
         branch_id: branch.id
       }
     });

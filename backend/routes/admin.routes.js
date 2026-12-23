@@ -45,7 +45,7 @@ function formatBranch(row) {
 
 
 router.use(authenticateToken);
-router.use(requireRole("admin", "manager", "viewer", "cashier"));
+router.use(requireRole("admin", "owner", "master_admin", "manager", "viewer", "cashier"));
 
 
 
@@ -610,7 +610,7 @@ router.patch("/users/:id/enable", async (req, res) => {
 });
 
 // /admin/branches/users get branches with assigned users
-router.get("/branches/users", requireRole("admin"), async (req, res) => {
+router.get("/branches/users", requireRole("admin", "owner", "master_admin"), async (req, res) => {
   try {
     const businessId = getScopedBusinessId(req);
     if (!businessId) {
@@ -680,7 +680,7 @@ router.get("/branches/users", requireRole("admin"), async (req, res) => {
 });
 
 // /admin/users/:id/branch get user's branch and available branches
-router.get("/users/:id/branch", requireRole("admin"), async (req, res) => {
+router.get("/users/:id/branch", requireRole("admin", "owner", "master_admin"), async (req, res) => {
   try {
     const users = await query(
       `SELECT
@@ -743,7 +743,7 @@ router.get("/users/:id/branch", requireRole("admin"), async (req, res) => {
 });
 
 // /admin/users/:id/branch assign or update user's branch
-router.put("/users/:id/branch", requireRole("admin"), async (req, res) => {
+router.put("/users/:id/branch", requireRole("admin", "owner", "master_admin"), async (req, res) => {
   try {
     const { branch_id, business_id } = req.body;
     const nextBranchId = branch_id === null || branch_id === "" ? null : Number(branch_id);
@@ -807,7 +807,7 @@ router.put("/users/:id/branch", requireRole("admin"), async (req, res) => {
 });
 
 // /admin/users/:id/pin override user's PIN/password hash
-router.patch("/users/:id/pin", requireRole("admin"), async (req, res) => {
+router.patch("/users/:id/pin", requireRole("admin", "owner", "master_admin"), async (req, res) => {
   try {
     const pin = req.body.pin || req.body.password;
     if (!pin || String(pin).trim().length < 4) {

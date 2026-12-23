@@ -4,7 +4,7 @@ import { getBusinesses, getBusinessBranches } from "../../api/businessesApi";
 import styles from "./OwnerConsole.module.css";
 
 export default function OwnerConsole({ user, onOpen }) {
-  const [business, setBusiness] = useState(null);
+  const [businesses, setBusinesses] = useState([]);
   const [branches, setBranches] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -15,12 +15,14 @@ export default function OwnerConsole({ user, onOpen }) {
       try {
         const response = await getBusinesses();
         const rows = response?.data || [];
-        const selected = rows.find((row) => Number(row.id) === Number(user?.business_id)) || rows[0];
-        if (!selected) throw new Error("No business is assigned to this owner account.");
-        const branchResponse = await getBusinessBranches(selected.id);
+        if (!rows.length) throw new Error("No businesses are available to this owner account.");
+        const branchResults = await Promise.all(rows.map(async (business) => {
+          const response = await getBusinessBranches(business.id);
+          return (response?.data || []).map((branch) => ({ ...branch, business_name: business.name }));
+        }));
         if (active) {
-          setBusiness(selected);
-          setBranches(branchResponse?.data || []);
+          setBusinesses(rows);
+          setBranches(branchResults.flat());
         }
       } catch (err) {
         if (active) setError(err?.response?.data?.message || err.message || "Could not load your business overview.");
@@ -29,7 +31,7 @@ export default function OwnerConsole({ user, onOpen }) {
       }
     })();
     return () => { active = false; };
-  }, [user?.business_id]);
+  }, []);
 
   const totals = branches.reduce((sum, branch) => ({
     users: sum.users + Number(branch.users_count || 0),
@@ -42,8 +44,8 @@ export default function OwnerConsole({ user, onOpen }) {
       <header className={styles.hero}>
         <div>
           <span className={styles.eyebrow}>OWNER WORKSPACE</span>
-          <h2>{business?.name || "Business overview"}</h2>
-          <p>One place to review your branches and jump into the work that needs attention.</p>
+          <h2>{businesses.length === 1 ? businesses[0].name : "All businesses"}</h2>
+          <p>Review every business and branch, then jump into the work that needs attention.</p>
         </div>
         <button className={styles.primary} onClick={() => onOpen("Settings")}>Manage business <FiArrowRight /></button>
       </header>
@@ -59,11 +61,11 @@ export default function OwnerConsole({ user, onOpen }) {
         </section>
 
         <section className={styles.section}>
-          <div className={styles.sectionHeading}><div><h3>Your branches</h3><p>Review each branch’s activity and open its full management tools.</p></div><button className={styles.textButton} onClick={() => onOpen("Settings")}>Branch settings <FiArrowRight /></button></div>
+          <div className={styles.sectionHeading}><div><h3>All branches</h3><p>Review each branch’s activity and open its full management tools.</p></div><button className={styles.textButton} onClick={() => onOpen("Settings")}>Business settings <FiArrowRight /></button></div>
           <div className={styles.branchGrid}>
             {branches.map((branch) => <article className={styles.branch} key={branch.id}>
               <div className={styles.branchTitle}><div><h4>{branch.name}</h4><span className={Number(branch.is_active) ? styles.active : styles.inactive}>{Number(branch.is_active) ? "Active" : "Inactive"}</span></div><span className={styles.branchIcon}><FiGitBranch /></span></div>
-              <p className={styles.slug}>{branch.slug}</p>
+              <p className={styles.slug}>{branch.business_name} · {branch.slug}</p>
               <div className={styles.branchStats}><span><b>{branch.users_count || 0}</b> staff</span><span><b>{branch.products_count || 0}</b> products</span><span><b>{branch.sales_count || 0}</b> sales</span></div>
               <button className={styles.openButton} onClick={() => onOpen("Users")}>Manage staff <FiArrowRight /></button>
             </article>)}

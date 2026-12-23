@@ -23,13 +23,28 @@ async function authMiddleware(req, res, next) {
       return res.status(401).json({ success: false, message: "Invalid token user" });
     }
 
+    const privilegedBranchContext = ["admin", "owner", "master_admin"].includes(String(rows[0].role || "").toLowerCase()) && decoded.branch_id;
+    let activeBusinessId = rows[0].business_id;
+    let activeBranchId = rows[0].branch_id;
+    if (privilegedBranchContext) {
+      const branchRows = await query(
+        "SELECT id, business_id FROM business_branches WHERE id = ? AND is_active = 1 LIMIT 1",
+        [decoded.branch_id]
+      );
+      if (!branchRows.length) {
+        return res.status(401).json({ success: false, message: "Login branch is no longer active" });
+      }
+      activeBranchId = branchRows[0].id;
+      activeBusinessId = branchRows[0].business_id;
+    }
+
     req.user = {
       id: rows[0].id,
       name: rows[0].name,
       email: rows[0].email,
       avatar: rows[0].avatar,
-      business_id: rows[0].business_id,
-      branch_id: rows[0].branch_id,
+      business_id: activeBusinessId,
+      branch_id: activeBranchId,
       role: rows[0].role
     };
 
