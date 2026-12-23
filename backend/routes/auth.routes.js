@@ -129,7 +129,7 @@ router.post("/login", async (req, res) => {
       });
     }
 
-    if (!["admin", "owner"].includes(String(user.role).toLowerCase())) {
+    if (!["admin", "owner", "master_admin"].includes(String(user.role).toLowerCase())) {
       if (Number(user.branch_id) !== Number(branch.id)) {
         return res.status(403).json({
           success: false,

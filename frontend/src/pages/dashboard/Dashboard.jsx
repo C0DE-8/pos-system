@@ -41,6 +41,7 @@ import SettingsManagement from "../../components/settings-management/SettingsMan
 import ReportsManagement from "../../components/reports-management/ReportsManagement";
 import AdvancedAnalyticsDashboard from "../../components/advanced-analytics-dashboard/AdvancedAnalyticsDashboard";
 import EmployeePerformanceReport from "../../components/employee-performance-report/EmployeePerformanceReport";
+import OwnerConsole from "../../components/owner-console/OwnerConsole";
 import MobileSidebarHead from "../../components/mobile-sidebar-head/MobileSidebarHead";
 
 import useDashboard from "../../hooks/useDashboard";
@@ -110,6 +111,7 @@ const REPORTS_SUBMENU_LABELS = REPORTS_SUBMENU_ITEMS.map((item) => item.label);
 const DEFAULT_REPORTS_MENU = REPORTS_SUBMENU_ITEMS[0].label;
 
 const MENU_ITEMS = [
+  { label: "Owner Home", permission: null, ownerOnly: true, icon: <FiHome /> },
   { label: "Overview", permission: null, icon: <FiHome /> },
   { label: "POS", permission: "pos", icon: <FiCreditCard /> },
   { label: "Courts", permission: "courts", icon: <FiMapPin /> },
@@ -146,6 +148,8 @@ const MENU_ITEMS = [
 
 const getDefaultMenuByRole = (role) => {
   switch ((role || "").toLowerCase()) {
+    case "owner":
+      return "Owner Home";
     case "cashier":
       return "POS";
     case "viewer":
@@ -289,6 +293,7 @@ export default function Dashboard() {
 
   const menu = useMemo(() => {
     return MENU_ITEMS.filter((item) => {
+      if (item.ownerOnly && !["owner", "master_admin"].includes(String(currentUser?.role || "").toLowerCase())) return false;
       if (item.adminOnly && !isAdmin(currentUser)) return false;
       if (!item.permission) return true;
       return hasPermission(currentUser, currentPermissions, item.permission);
@@ -613,6 +618,9 @@ export default function Dashboard() {
   }
 
   const renderMainContent = () => {
+    if (activeMenu === "Owner Home" && ["owner", "master_admin"].includes(String(currentUser?.role || "").toLowerCase())) {
+      return <section className={styles.fullSection}><OwnerConsole user={currentUser} onOpen={handleMenuChange} /></section>;
+    }
     if (activeMenu === "Overview") {
       return (
         <section className={styles.cardsGrid}>
@@ -907,7 +915,7 @@ export default function Dashboard() {
         <div className={styles.desktopNavbar}>
           <Navbar
             user={currentUser}
-            title={isAdmin(currentUser) ? "Admin Dashboard" : "Staff Dashboard"}
+            title={["owner", "master_admin"].includes(String(currentUser?.role || "").toLowerCase()) ? "Owner Control Center" : isAdmin(currentUser) ? "Admin Dashboard" : "Staff Dashboard"}
             onRefresh={() => refetch(true)}
             onLogout={handleLogout}
             refreshing={refreshing}
